@@ -7,4 +7,4 @@ Game zombie sinh tồn nhìn từ trên xuống. Sai một bước là chết.
 2. Bấm Import, chọn file `project.godot`
 3. Bấm F5
 
-WASD hoặc mũi tên: đi. Shift: chạy. Chuột: nhìn.
+Điện thoại: chạm nửa trái màn hình để di chuyển, đẩy nhẹ là đi, đẩy hết cỡ là chạy. Máy tính: WASD và Shift.

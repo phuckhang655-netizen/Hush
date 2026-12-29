@@ -1,10 +1,13 @@
 extends CharacterBody2D
-# WASD hoặc phím mũi tên để đi, giữ Shift để chạy, chuột để nhìn.
+# Cần điều khiển cảm ứng (hoặc WASD + Shift). Nhìn theo hướng đang đi.
 
 const WALK_SPEED := 90.0
 const RUN_SPEED := 180.0
 const FOV_DEGREES := 80.0
 const VIEW_RADIUS := 320
+
+var hud: CanvasLayer
+var noise := 0.0  # bán kính zombie nghe được
 
 func _ready() -> void:
 	var shape := CollisionShape2D.new()
@@ -39,11 +42,17 @@ func _physics_process(_delta: float) -> void:
 	var dir := Vector2(
 		_axis(KEY_A, KEY_LEFT, KEY_D, KEY_RIGHT),
 		_axis(KEY_W, KEY_UP, KEY_S, KEY_DOWN)
-	).normalized()
-	var speed := RUN_SPEED if Input.is_physical_key_pressed(KEY_SHIFT) else WALK_SPEED
-	velocity = dir * speed
+	).limit_length(1.0)
+	if hud.stick != Vector2.ZERO:
+		dir = hud.stick
+	# Đẩy cần nhẹ là đi, đẩy hết cỡ là chạy
+	var running: bool = Input.is_physical_key_pressed(KEY_SHIFT) or hud.stick.length() > 0.85
+	var speed: float = RUN_SPEED if running else WALK_SPEED
+	velocity = dir.normalized() * speed if dir.length() > 0.15 else Vector2.ZERO
 	move_and_slide()
-	look_at(get_global_mouse_position())
+	if velocity != Vector2.ZERO:
+		rotation = velocity.angle()
+	noise = 0.0 if velocity == Vector2.ZERO else (260.0 if running else 60.0)
 
 func _axis(neg_a: Key, neg_b: Key, pos_a: Key, pos_b: Key) -> float:
 	var v := 0.0
