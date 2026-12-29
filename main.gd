@@ -1,115 +1,223 @@
 extends Node2D
-# Dựng màn thử: nền, vài bức tường, bóng tối và người chơi.
+# Sống qua 7 ngày: mỗi ngày gom đủ đồ ăn rồi về chỗ xuất phát.
 
 const Player := preload("res://player.gd")
 const Zombie := preload("res://zombie.gd")
 const Hud := preload("res://hud.gd")
-
 const HALF := Vector2(800, 600)
-const EXIT_POS := Vector2(-700, -500)
+const LAST_DAY := 7
+
+static var day := 1
+static var playing := false
 
 var player: CharacterBody2D
 var hud: CanvasLayer
-var has_food := false
+var foods: Array[Sprite2D] = []
+var planks_on_ground: Array[Sprite2D] = []
+var zombies: Array = []
+var got := 0
+var need := 1
+var planks := 1
 var over := false
 
 func _ready() -> void:
-	var floor_rect := Polygon2D.new()
-	floor_rect.polygon = _box(Vector2(1600, 1200))
-	floor_rect.color = Color(0.35, 0.32, 0.28)
-	add_child(floor_rect)
-
-	# Làm tối cả màn, chỉ vùng có đèn mới thấy rõ
+	_tiled(Vector2.ZERO, HALF * 2, "ground", self)
 	var dark := CanvasModulate.new()
-	dark.color = Color(0.05, 0.05, 0.08)
+	dark.color = Color(0.07, 0.07, 0.11).darkened(0.08 * (day - 1))
 	add_child(dark)
 
-	# Tường bao quanh khu phố
 	_wall(Vector2(0, -HALF.y), Vector2(HALF.x * 2 + 40, 40))
 	_wall(Vector2(0, HALF.y), Vector2(HALF.x * 2 + 40, 40))
 	_wall(Vector2(-HALF.x, 0), Vector2(40, HALF.y * 2))
 	_wall(Vector2(HALF.x, 0), Vector2(40, HALF.y * 2))
 
-	for w in [[150, -60, 40, 220], [-180, 100, 240, 40], [-100, -160, 80, 80], [320, 180, 200, 40],
-			[-450, -250, 40, 300], [450, -250, 300, 40], [-400, 320, 300, 40], [200, 380, 40, 200],
-			[550, 100, 40, 260], [-560, 60, 160, 40], [0, -380, 260, 40]]:
-		_wall(Vector2(w[0], w[1]), Vector2(w[2], w[3]))
+	var houses: Array[Vector2] = []
+	for x in [-500, 0, 500]:
+		for y in [-340, 340]:
+			houses.append(Vector2(x, y))
+	for h in houses:
+		_house(h, randi() % 4)
+	houses.shuffle()
 
-	var exit_mark := _marker(EXIT_POS, Color(0.3, 0.9, 0.4), 36)
-	var food := _marker(Vector2(650, 450), Color(1.0, 0.8, 0.2), 14)
+	need = mini(1 + day / 2, 4)
+	for i in need:
+		foods.append(_item("food", houses[i] + Vector2(randf_range(-60, 60), randf_range(-40, 40))))
+	for i in 3:
+		planks_on_ground.append(_item("plank", houses[5 - i] + Vector2(randf_range(-60, 60), randf_range(-40, 40))))
+
+	# Ô an toàn: nơi xuất phát và cũng là đích
+	var home := Polygon2D.new()
+	home.polygon = _box(Vector2(70, 70))
+	home.color = Color(0.3, 0.9, 0.4, 0.5)
+	_unshaded(home)
+	add_child(home)
 
 	player = Player.new()
 	add_child(player)
-
 	hud = Hud.new()
+	hud.game = self
 	add_child(hud)
 	player.hud = hud
-	hud.say("Tìm hộp đồ ăn (vàng), rồi về cửa thoát (xanh). Đi chậm thôi.")
 
-	for pos in [Vector2(400, -100), Vector2(-300, 220), Vector2(100, 250), Vector2(600, 350),
-			Vector2(-550, -150), Vector2(350, -420)]:
+	for i in 3 + day * 2:
 		var z := Zombie.new()
+		var pos := Vector2.ZERO
+		while pos.length() < 380.0:
+			pos = Vector2(randf_range(-750, 750), randf_range(-550, 550))
+			if houses.any(func(h: Vector2) -> bool: return Rect2(h - Vector2(150, 120), Vector2(300, 240)).has_point(pos)):
+				pos = Vector2.ZERO
 		z.position = pos
 		z.player = player
-		z.bitten.connect(_end.bind("Bạn đã bị cắn."))
+		z.speed = 108.0 + day * 6.0
+		z.bitten.connect(_die)
 		add_child(z)
+		zombies.append(z)
 
-	set_meta("food", food)
-	set_meta("exit", exit_mark)
+	var amb := AudioStreamPlayer.new()
+	var stream: AudioStreamWAV = load("res://sfx/ambient.wav")
+	amb.stream = stream
+	amb.finished.connect(amb.play)
+	add_child(amb)
+	amb.play()
+
+	if playing:
+		_refresh()
+		hud.say("Ngày %d: tìm %d hộp đồ ăn rồi về ô xanh." % [day, need])
+	else:
+		hud.show_menu("HUSH\nSống qua %d ngày. Đi chậm thì zombie khó nghe.\nKỷ lục: ngày %d" % [LAST_DAY, _best()], "Bắt đầu")
+		get_tree().paused = true
 
 func _physics_process(_delta: float) -> void:
 	if over:
 		return
-	if not has_food and player.position.distance_to(get_meta("food").position) < 28:
-		has_food = true
-		get_meta("food").hide()
-		hud.say("Lấy được rồi! Giờ về cửa thoát màu xanh.")
-	elif has_food and player.position.distance_to(EXIT_POS) < 40:
-		_end("Bạn sống sót!")
+	for f in foods:
+		if f.visible and player.position.distance_to(f.position) < 28:
+			f.hide()
+			got += 1
+			sound("pickup")
+			_refresh()
+			hud.say("Đủ rồi! Về ô xanh." if got == need else "Còn %d hộp." % (need - got))
+	for p in planks_on_ground:
+		if p.visible and player.position.distance_to(p.position) < 28:
+			p.hide()
+			planks += 1
+			sound("pickup")
+			_refresh()
+	if got == need and player.position.length() < 40:
+		_win_day()
 
-func _end(text: String) -> void:
+func place_board() -> void:
+	if over or planks <= 0:
+		return
+	planks -= 1
+	var ahead := Vector2.from_angle(player.rotation)
+	var body := _wall(player.position + ahead * 30.0, Vector2(14, 84), "plank")
+	body.rotation = player.rotation
+	body.add_to_group("board")
+	body.set_meta("hp", 4.0)
+	sound("board")
+	_refresh()
+
+func sound(name: String, volume := 0.0) -> void:
+	var s := AudioStreamPlayer.new()
+	s.stream = load("res://sfx/%s.wav" % name)
+	s.volume_db = volume
+	s.process_mode = Node.PROCESS_MODE_ALWAYS
+	s.finished.connect(s.queue_free)
+	add_child(s)
+	s.play()
+
+func _refresh() -> void:
+	hud.status("Ngày %d/%d   Đồ ăn %d/%d   Ván %d" % [day, LAST_DAY, got, need, planks])
+
+func _best() -> int:
+	var c := ConfigFile.new()
+	c.load("user://save.cfg")
+	return c.get_value("game", "best", 1)
+
+func _save_best() -> void:
+	var c := ConfigFile.new()
+	c.set_value("game", "best", maxi(day, _best()))
+	c.save("user://save.cfg")
+
+func _die() -> void:
 	if over:
 		return
+	sound("bite")
+	_finish("Bạn đã bị cắn ở ngày %d." % day, "Chơi lại từ đầu", 1)
+
+func _win_day() -> void:
+	sound("win")
+	if day >= LAST_DAY:
+		_finish("Bạn đã sống sót qua %d ngày!" % LAST_DAY, "Chơi lại", 1)
+	else:
+		_finish("Qua ngày %d. Đêm nay đông hơn đấy." % day, "Ngày tiếp theo", day + 1)
+
+func _finish(text: String, button: String, next_day: int) -> void:
 	over = true
-	hud.finish(text)
+	_save_best()
+	day = next_day
+	hud.show_menu(text, button)
 	get_tree().paused = true
 
-func _marker(pos: Vector2, color: Color, r: float) -> Polygon2D:
-	var m := Polygon2D.new()
-	m.polygon = _box(Vector2(r, r) * 2)
-	m.color = color
-	m.position = pos
-	# Không bị bóng tối che, để còn tìm được đường
-	var mat := CanvasItemMaterial.new()
-	mat.light_mode = CanvasItemMaterial.LIGHT_MODE_UNSHADED
-	m.material = mat
-	add_child(m)
-	return m
+# Nhà 260x200, chừa một cửa ở cạnh "door"
+func _house(c: Vector2, door: int) -> void:
+	_tiled(c, Vector2(260, 200), "floor", self)
+	var sides := [[Vector2(0, -100), 260.0, true], [Vector2(130, 0), 200.0, false],
+		[Vector2(0, 100), 260.0, true], [Vector2(-130, 0), 200.0, false]]
+	for i in 4:
+		var mid: Vector2 = c + sides[i][0]
+		var length: float = sides[i][1]
+		var flat: bool = sides[i][2]
+		var axis := Vector2.RIGHT if flat else Vector2.DOWN
+		if i == door:
+			var part := (length - 70.0) / 2.0
+			for dir in [-1.0, 1.0]:
+				_wall(mid + axis * dir * (35.0 + part / 2.0), Vector2(part, 20) if flat else Vector2(20, part))
+		else:
+			_wall(mid, Vector2(length + 20, 20) if flat else Vector2(20, length + 20))
 
 func _box(size: Vector2) -> PackedVector2Array:
 	var h := size / 2.0
 	return PackedVector2Array([Vector2(-h.x, -h.y), Vector2(h.x, -h.y), Vector2(h.x, h.y), Vector2(-h.x, h.y)])
 
-func _wall(pos: Vector2, size: Vector2) -> void:
+func _tiled(pos: Vector2, size: Vector2, tex: String, parent: Node) -> Polygon2D:
+	var p := Polygon2D.new()
+	p.position = pos
+	p.polygon = _box(size)
+	p.texture = load("res://art/%s.png" % tex)
+	p.texture_repeat = CanvasItem.TEXTURE_REPEAT_ENABLED
+	p.uv = _box(size)
+	p.texture_scale = Vector2(0.5, 0.5)
+	parent.add_child(p)
+	return p
+
+func _wall(pos: Vector2, size: Vector2, tex := "wall") -> StaticBody2D:
 	var body := StaticBody2D.new()
 	body.position = pos
-
 	var shape := CollisionShape2D.new()
 	var rect := RectangleShape2D.new()
 	rect.size = size
 	shape.shape = rect
 	body.add_child(shape)
-
-	var visual := Polygon2D.new()
-	visual.polygon = _box(size)
-	visual.color = Color(0.6, 0.45, 0.35)
-	body.add_child(visual)
-
-	# Vật cản ánh sáng để tường che tầm nhìn
+	_tiled(Vector2.ZERO, size, tex, body)
 	var occluder := LightOccluder2D.new()
 	var poly := OccluderPolygon2D.new()
 	poly.polygon = _box(size)
 	occluder.occluder = poly
 	body.add_child(occluder)
-
 	add_child(body)
+	return body
+
+func _unshaded(node: CanvasItem) -> void:
+	var mat := CanvasItemMaterial.new()
+	mat.light_mode = CanvasItemMaterial.LIGHT_MODE_UNSHADED
+	node.material = mat
+
+func _item(tex: String, pos: Vector2) -> Sprite2D:
+	var s := Sprite2D.new()
+	s.texture = load("res://art/%s.png" % tex)
+	s.scale = Vector2(1.6, 1.6)
+	s.position = pos
+	add_child(s)
+	return s

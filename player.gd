@@ -8,6 +8,7 @@ const VIEW_RADIUS := 320
 
 var hud: CanvasLayer
 var noise := 0.0  # bán kính zombie nghe được
+var step_time := 0.0
 
 func _ready() -> void:
 	var shape := CollisionShape2D.new()
@@ -16,9 +17,9 @@ func _ready() -> void:
 	shape.shape = circle
 	add_child(shape)
 
-	var body := Polygon2D.new()
-	body.polygon = PackedVector2Array([Vector2(12, 0), Vector2(-9, -9), Vector2(-9, 9)])
-	body.color = Color(0.9, 0.85, 0.6)
+	var body := Sprite2D.new()
+	body.texture = load("res://art/player.png")
+	body.scale = Vector2(2, 2)
 	add_child(body)
 
 	# Đèn hình nón: phần nhìn thấy phía trước
@@ -38,7 +39,7 @@ func _ready() -> void:
 
 	add_child(Camera2D.new())
 
-func _physics_process(_delta: float) -> void:
+func _physics_process(delta: float) -> void:
 	var dir := Vector2(
 		_axis(KEY_A, KEY_LEFT, KEY_D, KEY_RIGHT),
 		_axis(KEY_W, KEY_UP, KEY_S, KEY_DOWN)
@@ -53,6 +54,12 @@ func _physics_process(_delta: float) -> void:
 	if velocity != Vector2.ZERO:
 		rotation = velocity.angle()
 	noise = 0.0 if velocity == Vector2.ZERO else (260.0 if running else 60.0)
+	step_time -= delta
+	if velocity != Vector2.ZERO and step_time <= 0.0:
+		step_time = 0.26 if running else 0.5
+		get_parent().sound("step", 0.0 if running else -12.0)
+	if Input.is_action_just_pressed("ui_accept"):
+		get_parent().place_board()
 
 func _axis(neg_a: Key, neg_b: Key, pos_a: Key, pos_b: Key) -> float:
 	var v := 0.0

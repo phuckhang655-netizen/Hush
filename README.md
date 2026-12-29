@@ -2,9 +2,11 @@
 
 Game zombie sinh tồn nhìn từ trên xuống. Sai một bước là chết.
 
-## Chạy thử
-1. Tải Godot 4 tại https://godotengine.org
-2. Bấm Import, chọn file `project.godot`
-3. Bấm F5
+Sống qua 7 ngày: mỗi ngày gom đủ đồ ăn trong các căn nhà rồi về ô xanh. Bị chạm là chơi lại từ ngày 1.
 
-Điện thoại: chạm nửa trái màn hình để di chuyển, đẩy nhẹ là đi, đẩy hết cỡ là chạy. Máy tính: WASD và Shift.
+## Điều khiển
+- Điện thoại: chạm nửa trái màn hình để di chuyển (đẩy nhẹ là đi, hết cỡ là chạy), nút ĐÓNG VÁN để chặn cửa.
+- Máy tính: WASD, Shift để chạy, Space để đóng ván.
+
+## Chạy từ mã nguồn
+Mở `project.godot` bằng Godot 4.3, bấm F5.
