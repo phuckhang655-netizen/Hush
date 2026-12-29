@@ -1,0 +1,68 @@
+extends CharacterBody2D
+# WASD hoặc phím mũi tên để đi, giữ Shift để chạy, chuột để nhìn.
+
+const WALK_SPEED := 90.0
+const RUN_SPEED := 180.0
+const FOV_DEGREES := 80.0
+const VIEW_RADIUS := 320
+
+func _ready() -> void:
+	var shape := CollisionShape2D.new()
+	var circle := CircleShape2D.new()
+	circle.radius = 10.0
+	shape.shape = circle
+	add_child(shape)
+
+	var body := Polygon2D.new()
+	body.polygon = PackedVector2Array([Vector2(12, 0), Vector2(-9, -9), Vector2(-9, 9)])
+	body.color = Color(0.9, 0.85, 0.6)
+	add_child(body)
+
+	# Đèn hình nón: phần nhìn thấy phía trước
+	var cone := PointLight2D.new()
+	cone.texture = _make_light(FOV_DEGREES)
+	cone.energy = 1.4
+	cone.shadow_enabled = true
+	add_child(cone)
+
+	# Quầng sáng nhỏ quanh người
+	var aura := PointLight2D.new()
+	aura.texture = _make_light(360.0)
+	aura.texture_scale = 0.18
+	aura.energy = 0.6
+	aura.shadow_enabled = true
+	add_child(aura)
+
+	add_child(Camera2D.new())
+
+func _physics_process(_delta: float) -> void:
+	var dir := Vector2(
+		_axis(KEY_A, KEY_LEFT, KEY_D, KEY_RIGHT),
+		_axis(KEY_W, KEY_UP, KEY_S, KEY_DOWN)
+	).normalized()
+	var speed := RUN_SPEED if Input.is_physical_key_pressed(KEY_SHIFT) else WALK_SPEED
+	velocity = dir * speed
+	move_and_slide()
+	look_at(get_global_mouse_position())
+
+func _axis(neg_a: Key, neg_b: Key, pos_a: Key, pos_b: Key) -> float:
+	var v := 0.0
+	if Input.is_physical_key_pressed(neg_a) or Input.is_physical_key_pressed(neg_b):
+		v -= 1.0
+	if Input.is_physical_key_pressed(pos_a) or Input.is_physical_key_pressed(pos_b):
+		v += 1.0
+	return v
+
+# Tự vẽ ảnh ánh sáng, khỏi cần file hình
+func _make_light(fov: float) -> ImageTexture:
+	var size := VIEW_RADIUS * 2
+	var img := Image.create(size, size, false, Image.FORMAT_RGBA8)
+	var half := deg_to_rad(fov) / 2.0
+	for y in size:
+		for x in size:
+			var p := Vector2(x - VIEW_RADIUS, y - VIEW_RADIUS)
+			var fade := clampf((1.0 - p.length() / VIEW_RADIUS) * 2.0, 0.0, 1.0)
+			if absf(p.angle()) > half:
+				fade = 0.0
+			img.set_pixel(x, y, Color(1, 1, 1, fade))
+	return ImageTexture.create_from_image(img)
