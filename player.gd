@@ -9,6 +9,9 @@ const VIEW_RADIUS := 320
 var hud: CanvasLayer
 var noise := 0.0  # bán kính zombie nghe được
 var step_time := 0.0
+var body: Sprite2D
+
+const Iso := preload("res://iso.gd")
 
 func _ready() -> void:
 	var shape := CollisionShape2D.new()
@@ -17,10 +20,12 @@ func _ready() -> void:
 	shape.shape = circle
 	add_child(shape)
 
-	var body := Sprite2D.new()
+	body = Sprite2D.new()
 	body.texture = load("res://art/player.png")
-	body.scale = Vector2(2, 2)
+	body.top_level = true
+	Iso.unlit(body)
 	add_child(body)
+	Iso.stand(body, position)
 
 	# Đèn hình nón: phần nhìn thấy phía trước
 	var cone := PointLight2D.new()
@@ -37,7 +42,6 @@ func _ready() -> void:
 	aura.shadow_enabled = true
 	add_child(aura)
 
-	add_child(Camera2D.new())
 
 func _physics_process(delta: float) -> void:
 	var dir := Vector2(
@@ -48,11 +52,17 @@ func _physics_process(delta: float) -> void:
 		dir = hud.stick
 	# Đẩy cần nhẹ là đi, đẩy hết cỡ là chạy
 	var running: bool = Input.is_physical_key_pressed(KEY_SHIFT) or hud.stick.length() > 0.85
+	var push := dir.length()
+	dir = Iso.to_world(dir).normalized() * push
 	var speed: float = RUN_SPEED if running else WALK_SPEED
 	velocity = dir.normalized() * speed if dir.length() > 0.15 else Vector2.ZERO
 	move_and_slide()
 	if velocity != Vector2.ZERO:
 		rotation = velocity.angle()
+		var on_screen: Vector2 = Iso.BASIS * velocity
+		body.texture = load("res://art/player_back.png" if on_screen.y < -1.0 else "res://art/player.png")
+		body.flip_h = on_screen.x < 0.0
+	Iso.stand(body, position)
 	noise = 0.0 if velocity == Vector2.ZERO else (260.0 if running else 60.0)
 	step_time -= delta
 	if velocity != Vector2.ZERO and step_time <= 0.0:

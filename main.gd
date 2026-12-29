@@ -4,6 +4,8 @@ extends Node2D
 const Player := preload("res://player.gd")
 const Zombie := preload("res://zombie.gd")
 const Hud := preload("res://hud.gd")
+const Iso := preload("res://iso.gd")
+const WALL_HEIGHT := 44.0
 const HALF := Vector2(800, 600)
 const LAST_DAY := 7
 
@@ -21,9 +23,9 @@ var planks := 1
 var over := false
 
 func _ready() -> void:
-	_tiled(Vector2.ZERO, HALF * 2, "ground", self)
+	_tiled(Vector2.ZERO, HALF * 2, "ground", self).z_index = -1000
 	var dark := CanvasModulate.new()
-	dark.color = Color(0.07, 0.07, 0.11).darkened(0.08 * (day - 1))
+	dark.color = Color(0.16, 0.16, 0.23).darkened(0.08 * (day - 1))
 	add_child(dark)
 
 	_wall(Vector2(0, -HALF.y), Vector2(HALF.x * 2 + 40, 40))
@@ -50,6 +52,7 @@ func _ready() -> void:
 	home.polygon = _box(Vector2(70, 70))
 	home.color = Color(0.3, 0.9, 0.4, 0.5)
 	_unshaded(home)
+	home.z_index = -998
 	add_child(home)
 
 	player = Player.new()
@@ -86,6 +89,18 @@ func _ready() -> void:
 	else:
 		hud.show_menu("HUSH\nSống qua %d ngày. Đi chậm thì zombie khó nghe.\nKỷ lục: ngày %d" % [LAST_DAY, _best()], "Bắt đầu")
 		get_tree().paused = true
+
+func _process(_delta: float) -> void:
+	# Máy quay đi theo người chơi qua phép chiếu nghiêng
+	var view := Iso.BASIS
+	view.origin = get_viewport_rect().size / 2.0 - Iso.BASIS * player.position
+	get_viewport().canvas_transform = view
+	# Tường đứng trước che mất người thì làm mờ đi
+	var me: Vector2 = Iso.BASIS * player.position
+	for piece in get_tree().get_nodes_in_group("piece"):
+		var d: Vector2 = Iso.BASIS * piece.get_meta("center") - me
+		var hides: bool = piece.z_index > Iso.depth(player.position) and absf(d.x) < 60 and d.y > -20 and d.y < 90
+		piece.modulate.a = 0.3 if hides else 1.0
 
 func _physics_process(_delta: float) -> void:
 	if over:
@@ -162,7 +177,7 @@ func _finish(text: String, button: String, next_day: int) -> void:
 
 # Nhà 260x200, chừa một cửa ở cạnh "door"
 func _house(c: Vector2, door: int) -> void:
-	_tiled(c, Vector2(260, 200), "floor", self)
+	_tiled(c, Vector2(260, 200), "floor", self).z_index = -999
 	var sides := [[Vector2(0, -100), 260.0, true], [Vector2(130, 0), 200.0, false],
 		[Vector2(0, 100), 260.0, true], [Vector2(-130, 0), 200.0, false]]
 	for i in 4:
@@ -200,14 +215,59 @@ func _wall(pos: Vector2, size: Vector2, tex := "wall") -> StaticBody2D:
 	rect.size = size
 	shape.shape = rect
 	body.add_child(shape)
-	_tiled(Vector2.ZERO, size, tex, body)
 	var occluder := LightOccluder2D.new()
 	var poly := OccluderPolygon2D.new()
 	poly.polygon = _box(size)
+	poly.cull_mode = OccluderPolygon2D.CULL_COUNTER_CLOCKWISE  # mặt tường quay về đèn vẫn sáng
 	occluder.occluder = poly
 	body.add_child(occluder)
 	add_child(body)
+	_extrude(body, size, tex)
 	return body
+
+func _extrude(body: StaticBody2D, size: Vector2, tex: String) -> void:
+	var flat := size.x >= size.y
+	var length := maxf(size.x, size.y)
+	var count := ceili(length / 40.0)
+	var step := length / count
+	var piece_size := Vector2(step, size.y) if flat else Vector2(size.x, step)
+	var up := Iso.to_world(Vector2(0, -WALL_HEIGHT)).rotated(-body.rotation)
+	for i in count:
+		var off := -length / 2.0 + step * (i + 0.5)
+		var local := Vector2(off, 0) if flat else Vector2(0, off)
+		var center: Vector2 = body.position + local.rotated(body.rotation)
+		var piece := Node2D.new()
+		piece.position = local
+		piece.z_as_relative = false
+		piece.z_index = Iso.depth(center)
+		piece.set_meta("center", center)
+		piece.add_to_group("piece")
+		body.add_child(piece)
+		var base := _box(piece_size)
+		# Chỉ vẽ các mặt bên quay về phía người xem
+		for e in 4:
+			var a := base[e]
+			var b := base[(e + 1) % 4]
+			var normal := ((a + b) / 2.0).normalized().rotated(body.rotation)
+			if normal.x + normal.y <= 0.01:
+				continue
+			var shade := 0.75 if normal.x > normal.y else 0.55
+			_face(piece, PackedVector2Array([a, b, b + up, a + up]), tex,
+				PackedVector2Array([Vector2(0, 0), Vector2(a.distance_to(b), 0), Vector2(a.distance_to(b), 32), Vector2(0, 32)]), shade)
+		var top := PackedVector2Array()
+		for p in base:
+			top.append(p + up)
+		_face(piece, top, tex, base, 1.0)
+
+func _face(parent: Node2D, points: PackedVector2Array, tex: String, uv: PackedVector2Array, shade: float) -> void:
+	var p := Polygon2D.new()
+	p.polygon = points
+	p.uv = uv
+	p.texture = load("res://art/%s.png" % tex)
+	p.texture_repeat = CanvasItem.TEXTURE_REPEAT_ENABLED
+	p.texture_scale = Vector2(0.5, 0.5)
+	p.color = Color(shade, shade, shade)
+	parent.add_child(p)
 
 func _unshaded(node: CanvasItem) -> void:
 	var mat := CanvasItemMaterial.new()
@@ -217,7 +277,6 @@ func _unshaded(node: CanvasItem) -> void:
 func _item(tex: String, pos: Vector2) -> Sprite2D:
 	var s := Sprite2D.new()
 	s.texture = load("res://art/%s.png" % tex)
-	s.scale = Vector2(1.6, 1.6)
-	s.position = pos
 	add_child(s)
+	Iso.stand(s, pos, 1.6)
 	return s
