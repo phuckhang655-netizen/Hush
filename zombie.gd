@@ -54,7 +54,8 @@ func _physics_process(delta: float) -> void:
 		alert = false
 		wait = randf_range(1.5, 4.0)
 		target = position + Vector2.from_angle(randf() * TAU) * randf_range(30, 120)
-	velocity = position.direction_to(target) * (speed if alert else 30.0)
+	var goal: Vector2 = get_parent().next_step(position, target) if alert else target
+	velocity = position.direction_to(goal) * (speed if alert else 30.0)
 	rotation = velocity.angle()
 	move_and_slide()
 	var on_screen: Vector2 = Iso.BASIS * velocity
@@ -70,7 +71,7 @@ func _physics_process(delta: float) -> void:
 			hit.set_meta("hp", hp)
 			if hp <= 0.0:
 				hit.queue_free()
-	if get_slide_collision_count() > 0 and wait <= 0.0:
+	if not alert and get_slide_collision_count() > 0 and wait <= 0.0:
 		alert = false
 
 # Chỉ hiện khi ở sát bên, hoặc nằm trong hình nón và không bị tường che

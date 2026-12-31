@@ -21,6 +21,9 @@ var got := 0
 var need := 1
 var planks := 1
 var over := false
+var nav := AStarGrid2D.new()
+
+const CELL := 20.0
 
 func _ready() -> void:
 	_tiled(Vector2.ZERO, HALF * 2, "ground", self).z_index = -1000
@@ -40,6 +43,7 @@ func _ready() -> void:
 	for h in houses:
 		_house(h, randi() % 4)
 	houses.shuffle()
+	_build_nav()
 
 	need = mini(1 + day / 2, 4)
 	for i in need:
@@ -120,6 +124,31 @@ func _physics_process(_delta: float) -> void:
 			_refresh()
 	if got == need and player.position.length() < 40:
 		_win_day()
+
+# Lưới tìm đường cho zombie. Ván không tính là tường, nên chúng vẫn lao vào phá.
+func _build_nav() -> void:
+	nav.region = Rect2i(-40, -30, 80, 60)
+	nav.cell_size = Vector2(CELL, CELL)
+	nav.offset = Vector2(CELL, CELL) / 2.0
+	nav.diagonal_mode = AStarGrid2D.DIAGONAL_MODE_ONLY_IF_NO_OBSTACLES
+	nav.update()
+	var walls: Array[Rect2] = []
+	for child in get_children():
+		if child is StaticBody2D:
+			var size: Vector2 = (child.get_child(0).shape as RectangleShape2D).size
+			walls.append(Rect2(child.position - size / 2.0, size).grow(11.0))
+	for x in range(-40, 40):
+		for y in range(-30, 30):
+			var center := Vector2(x, y) * CELL + nav.offset
+			if walls.any(func(w: Rect2) -> bool: return w.has_point(center)):
+				nav.set_point_solid(Vector2i(x, y))
+
+# Điểm kế tiếp cần đi tới trên đường từ "from" đến "to"
+func next_step(from: Vector2, to: Vector2) -> Vector2:
+	var a := Vector2i((from / CELL).floor()).clamp(nav.region.position, nav.region.end - Vector2i.ONE)
+	var b := Vector2i((to / CELL).floor()).clamp(nav.region.position, nav.region.end - Vector2i.ONE)
+	var path := nav.get_point_path(a, b, true)
+	return path[1] if path.size() > 2 else to
 
 func place_board() -> void:
 	if over or planks <= 0:
